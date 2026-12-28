@@ -4,7 +4,11 @@ namespace TeachCraft\Cli\Command;
 
 use AIGenerator\OpenAIProvider;
 use Symfony\Component\Console\Command\Command;
+use Psr\Log\AbstractLogger;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Component\Console\Exception\InvalidArgumentException;
+use Symfony\Component\Console\Helper\ProgressIndicator;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -74,6 +78,56 @@ abstract class EngineCommand extends Command
         }
 
         file_put_contents($path, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    }
+
+    /**
+     * Run an engine task with a spinner on stderr.
+     *
+     * The engine logs one info message per stage; each message updates the spinner's text.
+     * The spinner is shown only on an interactive terminal (not with --quiet, --json output
+     * or redirected stderr). Blocking calls such as the AI request do not animate, so the
+     * spinner shows the current stage rather than a live percentage.
+     *
+     * @template T
+     * @param callable(LoggerInterface): T $task
+     * @return T
+     */
+    protected function runWithProgress(OutputInterface $output, string $label, callable $task): mixed
+    {
+        $errors = $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output;
+
+        if ($output->isQuiet() || !$errors->isDecorated()) {
+            return $task(new NullLogger());
+        }
+
+        $indicator = new ProgressIndicator($errors);
+        $logger = new class ($indicator) extends AbstractLogger {
+            public function __construct(private ProgressIndicator $indicator)
+            {
+            }
+
+            public function log($level, string|\Stringable $message, array $context = []): void
+            {
+                if ($level === 'info') {
+                    $this->indicator->setMessage((string) $message);
+                    $this->indicator->advance();
+                }
+            }
+        };
+
+        $indicator->start($label . '...');
+
+        try {
+            $result = $task($logger);
+        } catch (\Throwable $e) {
+            $indicator->finish("{$label} failed");
+
+            throw $e;
+        }
+
+        $indicator->finish("{$label} done");
+
+        return $result;
     }
 
     /**

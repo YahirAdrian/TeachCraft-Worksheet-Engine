@@ -6,6 +6,7 @@ use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
+use Psr\Log\LoggerInterface;
 use TeachCraft\Engine\WorksheetEngine;
 use TeachCraft\Engine\WorksheetRequest;
 
@@ -34,9 +35,9 @@ final class GenerateCommand extends EngineCommand
         $outPath = $this->requireOption($input, 'out');
         $contentFile = $input->getOption('content');
 
-        $engine = new WorksheetEngine(is_string($contentFile) ? null : $this->openAiProvider($input));
+        $provider = is_string($contentFile) ? null : $this->openAiProvider($input);
 
-        $result = $engine->build(new WorksheetRequest(
+        $request = new WorksheetRequest(
             templatePath: $template,
             outputPath: $outPath,
             metadataPath: $this->requireOption($input, 'metadata'),
@@ -45,7 +46,13 @@ final class GenerateCommand extends EngineCommand
             schemaOutPath: $input->getOption('schema-out') ?: null,
             contentOutPath: $input->getOption('content-out') ?: null,
             strict: (bool) $input->getOption('strict'),
-        ));
+        );
+
+        $result = $this->runWithProgress(
+            $output,
+            'Building worksheet',
+            static fn (LoggerInterface $logger) => (new WorksheetEngine($provider, null, $logger))->build($request),
+        );
 
         $this->printWarnings($output, $result->warnings);
 

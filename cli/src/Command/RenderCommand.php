@@ -6,6 +6,7 @@ use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
+use Psr\Log\LoggerInterface;
 use TeachCraft\Engine\WorksheetEngine;
 
 final class RenderCommand extends EngineCommand
@@ -25,10 +26,12 @@ final class RenderCommand extends EngineCommand
         $content = $this->readJsonFile($this->requireOption($input, 'content'), 'Content file');
         $outPath = $this->requireOption($input, 'out');
 
-        $report = (new WorksheetEngine())->render(
-            (string) $input->getArgument('template'),
-            $content,
-            $outPath,
+        $template = (string) $input->getArgument('template');
+
+        $report = $this->runWithProgress(
+            $output,
+            'Rendering worksheet',
+            static fn (LoggerInterface $logger) => (new WorksheetEngine(null, null, $logger))->render($template, $content, $outPath),
         );
 
         $this->printWarnings($output, $report->warnings);

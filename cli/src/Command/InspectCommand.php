@@ -6,6 +6,7 @@ use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
+use Psr\Log\LoggerInterface;
 use TeachCraft\Engine\WorksheetEngine;
 
 final class InspectCommand extends EngineCommand
@@ -22,10 +23,13 @@ final class InspectCommand extends EngineCommand
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $engine = new WorksheetEngine();
-        $schema = $engine->inspect(
-            (string) $input->getArgument('template'),
-            $this->requireOption($input, 'metadata'),
+        $template = (string) $input->getArgument('template');
+        $metadata = $this->requireOption($input, 'metadata');
+
+        $schema = $this->runWithProgress(
+            $output,
+            'Inspecting template',
+            static fn (LoggerInterface $logger) => (new WorksheetEngine(null, null, $logger))->inspect($template, $metadata),
         );
 
         $this->printWarnings($output, $schema->getWarnings());
