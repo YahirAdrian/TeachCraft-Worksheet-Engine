@@ -97,16 +97,11 @@ final class SchemaBuilder
                 return;
 
             case DirectiveType::Bind:
-            case DirectiveType::Asset:
                 $schema[$directive->getField()] = 'string';
                 return;
 
             case DirectiveType::Lookup:
                 $this->buildLookup($shape, $directive, $schema);
-                return;
-
-            case DirectiveType::Image:
-                $schema[$directive->getField()] = ['prompt' => 'string'];
                 return;
 
             case DirectiveType::Repeat:

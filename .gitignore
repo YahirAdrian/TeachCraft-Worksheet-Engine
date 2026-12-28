@@ -10,3 +10,4 @@ template/schema/***
 #Ignore OpenMoji assets files
 /assets/**
 !assets/icons/**
+.phpunit.cache/

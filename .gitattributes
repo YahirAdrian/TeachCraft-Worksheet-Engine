@@ -1,0 +1,10 @@
+/.gitattributes export-ignore
+/.gitignore export-ignore
+/.env export-ignore
+/cli export-ignore
+/docs export-ignore
+/index.php export-ignore
+/phpunit.xml.dist export-ignore
+/template export-ignore
+/tests export-ignore
+/assets/engine_icon.svg export-ignore

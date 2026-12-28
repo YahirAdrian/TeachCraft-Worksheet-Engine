@@ -4,16 +4,25 @@ declare(strict_types=1);
 
 namespace TemplateEngine;
 
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use RuntimeException;
 
+/**
+ * Binds JSON content to the shapes of one slide.
+ *
+ * The processor never writes to stdout. Non-fatal problems are collected in
+ * getWarnings() (prefixed with the slide number) and sent to the PSR-3 logger.
+ */
 class TemplateProcessor
 {
-
     private array $repeatPositions = [];
     private array $rbindPositions = [];
     private array $assetRegistry = [];
     private array $mediaByValue = [];
     private ?MediaManager $mediaManager;
+    private array $warnings = [];
+    private LoggerInterface $logger;
 
     public function __construct(
         private Slide $slide,
@@ -21,7 +30,10 @@ class TemplateProcessor
         private ?AssetResolverInterface $resolver = null,
         private int $slideNumber = 1,
         ?MediaManager $mediaManager = null,
+        ?LoggerInterface $logger = null,
     ) {
+        $this->logger = $logger ?? new NullLogger();
+
         if ($mediaManager !== null) {
             $this->mediaManager = $mediaManager;
 
@@ -31,19 +43,31 @@ class TemplateProcessor
         $this->mediaManager = $package === null ? null : new MediaManager($package);
     }
 
+    /**
+     * @return string[] Non-fatal problems found while binding this slide.
+     */
+    public function getWarnings(): array
+    {
+        return $this->warnings;
+    }
+
     public function process(JSONContext $context): void
     {
-        
         $shapes = $this->slide->getShapes();
 
         foreach ($shapes as $shape) {
-            $this->processShape($shape,$context);
+            $this->processShape($shape, $context);
         }
     }
 
-    private function processShape(Shape $shape, JSONContext $context, ?array $repeatState = null): void {
+    private function processShape(Shape $shape, JSONContext $context, ?array $repeatState = null): void
+    {
         $name = trim($shape->getName());
-        //TODO: Convert this to a switch statement
+
+        if ($name === 'ignore') {
+            return;
+        }
+
         if (str_starts_with($name, 'repeat:')) {
             $this->processRepeat($shape, $context, $repeatState);
 
@@ -56,14 +80,20 @@ class TemplateProcessor
             return;
         }
 
-        if(str_starts_with($name, 'rbind:')) {
+        if (str_starts_with($name, 'rbind:')) {
             $this->processRBind($shape, $context, $repeatState);
 
             return;
         }
 
-        if(str_starts_with($name, 'lookup:')) {
+        if (str_starts_with($name, 'lookup:')) {
             $this->processLookup($shape, $context);
+
+            return;
+        }
+
+        if (str_starts_with($name, 'image:')) {
+            $this->warn("'{$name}' is not supported yet; the placeholder was left unchanged.");
 
             return;
         }
@@ -75,12 +105,12 @@ class TemplateProcessor
         }
     }
 
-    private function processRepeat(Shape $shape, JSONContext $parentContext, ?array $repeatState = null): void {
-        echo "Processing {$shape->getName()}"
-            . PHP_EOL;
+    private function processRepeat(Shape $shape, JSONContext $parentContext, ?array $repeatState = null): void
+    {
+        $this->debug("Processing {$shape->getName()}");
 
         $this->rbindPositions = [];
-        
+
         if (!$shape->isGroup()) {
             throw new RuntimeException(
                 "The directive '{$shape->getName()}' "
@@ -111,8 +141,7 @@ class TemplateProcessor
         $this->repeatPositions[$path] = $index + 1;
 
         if (!array_key_exists($index, $items)) {
-            echo "Warning: No item {$index} for {$directive}."
-                . PHP_EOL;
+            $this->warn("No item {$index} for {$directive}.");
 
             return;
         }
@@ -135,11 +164,11 @@ class TemplateProcessor
             $this->processShape($child, $itemContext, $repeatState);
         }
 
-        echo "Filled {$directive}[{$index}]"
-            . PHP_EOL;
+        $this->debug("Filled {$directive}[{$index}]");
     }
 
-    private function processRBind(Shape $shape, JSONContext $context, ?array $repeatState = null): void {
+    private function processRBind(Shape $shape, JSONContext $context, ?array $repeatState = null): void
+    {
         $directive = trim($shape->getName());
 
         $path = trim(
@@ -147,15 +176,13 @@ class TemplateProcessor
         );
 
         if ($path === '') {
-            echo "Warning: Empty repeated binding path."
-                . PHP_EOL;
+            $this->warn('Empty repeated binding path.');
 
             return;
         }
 
         if ($repeatState === null || !isset($repeatState['path'], $repeatState['index'])) {
-            echo "Warning: {$directive} is not inside a repeat block."
-                . PHP_EOL;
+            $this->warn("{$directive} is not inside a repeat block.");
 
             return;
         }
@@ -163,8 +190,7 @@ class TemplateProcessor
         $item = $context->getData();
 
         if (!is_array($item)) {
-            echo "Warning: {$directive} is not bound to an object."
-                . PHP_EOL;
+            $this->warn("{$directive} is not bound to an object.");
 
             return;
         }
@@ -172,8 +198,7 @@ class TemplateProcessor
         $values = $item[$path] ?? null;
 
         if (!is_array($values)) {
-            echo "Warning: No array value for {$directive}."
-                . PHP_EOL;
+            $this->warn("No array value for {$directive}.");
 
             return;
         }
@@ -182,8 +207,7 @@ class TemplateProcessor
         $this->rbindPositions[$directive] = $position + 1;
 
         if (!array_key_exists($position, $values)) {
-            echo "Warning: No item {$position} for {$directive}."
-                . PHP_EOL;
+            $this->warn("No item {$position} for {$directive}.");
 
             return;
         }
@@ -191,26 +215,24 @@ class TemplateProcessor
         $value = $values[$position];
 
         if ($value === null) {
-            echo "Warning: No value for {$directive}."
-                . PHP_EOL;
+            $this->warn("No value for {$directive}.");
 
             return;
         }
 
         if (!is_scalar($value)) {
-            echo "Warning: {$directive} is not scalar."
-                . PHP_EOL;
+            $this->warn("{$directive} is not scalar.");
 
             return;
         }
 
         $shape->setText((string) $value);
 
-        echo "Bound {$directive} => {$value}"
-            . PHP_EOL;
+        $this->debug("Bound {$directive} => {$value}");
     }
 
-    private function processBind(Shape $shape, JSONContext $context): void {
+    private function processBind(Shape $shape, JSONContext $context): void
+    {
         $directive = trim($shape->getName());
 
         $path = trim(
@@ -218,8 +240,7 @@ class TemplateProcessor
         );
 
         if ($path === '') {
-            echo "Warning: Empty binding path."
-                . PHP_EOL;
+            $this->warn('Empty binding path.');
 
             return;
         }
@@ -227,26 +248,24 @@ class TemplateProcessor
         $value = $context->get($path);
 
         if ($value === null) {
-            echo "Warning: No value for {$directive}."
-                . PHP_EOL;
+            $this->warn("No value for {$directive}.");
 
             return;
         }
 
         if (!is_scalar($value)) {
-            echo "Warning: {$directive} is not scalar."
-                . PHP_EOL;
+            $this->warn("{$directive} is not scalar.");
 
             return;
         }
 
         $shape->setText((string) $value);
 
-        echo "Bound {$directive} => {$value}"
-            . PHP_EOL;
+        $this->debug("Bound {$directive} => {$value}");
     }
 
-    private function processLookup(Shape $shape, JSONContext $context): void {
+    private function processLookup(Shape $shape, JSONContext $context): void
+    {
         $directive = trim($shape->getName());
 
         $field = trim(
@@ -254,8 +273,7 @@ class TemplateProcessor
         );
 
         if ($field === '') {
-            echo "Warning: Empty lookup field."
-                . PHP_EOL;
+            $this->warn('Empty lookup field.');
 
             return;
         }
@@ -265,15 +283,13 @@ class TemplateProcessor
         }
 
         if ($this->mediaManager === null || $this->resolver === null) {
-            echo "Warning: {$directive} requires a package, resolver, and slide number."
-                . PHP_EOL;
+            $this->warn("{$directive} requires a package, resolver, and slide number.");
 
             return;
         }
 
         if (!$shape->isPicture()) {
-            echo "Warning: {$directive} must belong to a picture shape."
-                . PHP_EOL;
+            $this->warn("{$directive} must belong to a picture shape.");
 
             return;
         }
@@ -283,8 +299,7 @@ class TemplateProcessor
 
             $shape->setImageReference($entry['rid']);
 
-            echo "Reused {$directive} => {$entry['value']}"
-                . PHP_EOL;
+            $this->debug("Reused {$directive} => {$entry['value']}");
 
             return;
         }
@@ -292,8 +307,7 @@ class TemplateProcessor
         $value = $context->get($field);
 
         if ($value === null || !is_string($value) || $value === '') {
-            echo "Warning: No value for {$directive}."
-                . PHP_EOL;
+            $this->warn("No value for {$directive}.");
 
             return;
         }
@@ -301,8 +315,7 @@ class TemplateProcessor
         $assetPath = $this->resolver->resolve($value);
 
         if ($assetPath === null) {
-            echo "Warning: No asset for '{$value}'."
-                . PHP_EOL;
+            $this->warn("No asset for '{$value}' ({$directive}).");
 
             return;
         }
@@ -313,8 +326,7 @@ class TemplateProcessor
             $contents = file_get_contents($assetPath);
 
             if ($contents === false) {
-                echo "Warning: Unable to read asset '{$assetPath}'."
-                    . PHP_EOL;
+                $this->warn("Unable to read asset '{$assetPath}'.");
 
                 return;
             }
@@ -336,7 +348,19 @@ class TemplateProcessor
 
         $shape->setImageReference($relationshipId);
 
-        echo "Bound {$directive} => {$value}"
-            . PHP_EOL;
+        $this->debug("Bound {$directive} => {$value}");
+    }
+
+    private function warn(string $message): void
+    {
+        $full = "Slide {$this->slideNumber}: {$message}";
+
+        $this->warnings[] = $full;
+        $this->logger->warning($full);
+    }
+
+    private function debug(string $message): void
+    {
+        $this->logger->debug("Slide {$this->slideNumber}: {$message}");
     }
 }

@@ -27,6 +27,20 @@ final class TemplateInspector
         $this->assertFile($pptxPath, 'Template');
         $this->assertFile($metadataPath, 'Metadata');
 
+        return $this->inspectWithMetadata($pptxPath, $this->loadMetadata($metadataPath));
+    }
+
+    /**
+     * Inspect a template using metadata already loaded in memory.
+     *
+     * @param string $pptxPath Path to the .pptx template
+     * @param array $metadata Template metadata (title, description, instructions, ...)
+     * @return array The assembled schema (template, requirements, output_schema, constraints, warnings)
+     */
+    public function inspectWithMetadata(string $pptxPath, array $metadata): array
+    {
+        $this->assertFile($pptxPath, 'Template');
+
         $package = new OpenXMLPackage($pptxPath);
         $slideCount = $package->getSlideCount();
 
@@ -48,8 +62,6 @@ final class TemplateInspector
         $builder = new SchemaBuilder($validator);
 
         $outputSchema = $builder->build($slides);
-
-        $metadata = $this->loadMetadata($metadataPath);
 
         $constraints = $metadata['constraints'] ?? [];
         unset($metadata['constraints']);

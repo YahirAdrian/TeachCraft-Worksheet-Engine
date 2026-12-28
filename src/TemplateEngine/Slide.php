@@ -9,7 +9,7 @@ use TemplateEngine\Shape;
 
 class Slide{
 
-    private DomDocument $dom;
+    private DomDocument $document;
     private DomXPath $xpath;
     private int $nextShapeId;
 

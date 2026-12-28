@@ -5,9 +5,6 @@ namespace TemplateEngine;
 use DOMElement;
 use DOMXPath;
 
-require 'vendor/autoload.php';
-
-
 class Shape{
     public function __construct(private DOMElement $node, private DOMXPath $xpath){
 

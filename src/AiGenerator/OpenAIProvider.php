@@ -11,7 +11,7 @@ final class OpenAIProvider implements AIProviderInterface
 
     public function __construct(
         private string $apiKey,
-        private string $model = 'gpt-6.1-terra',
+        private string $model,
         private string $reasoningEffort = 'low',
     ) {
         $this->client = \OpenAI::client($this->apiKey);

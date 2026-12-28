@@ -54,6 +54,19 @@ final class LessonContext
         );
     }
 
+    /**
+     * Create a lesson context from an in-memory array with the same shape as lesson.json.
+     *
+     * @param array $data `lesson` and `teacher` keys; missing keys become empty arrays
+     */
+    public static function fromArray(array $data): self
+    {
+        return new self(
+            $data['lesson'] ?? [],
+            $data['teacher'] ?? [],
+        );
+    }
+
     public function getLesson(): array
     {
         return $this->lesson;

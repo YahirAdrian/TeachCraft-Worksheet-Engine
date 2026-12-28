@@ -9,8 +9,6 @@ final class DirectiveParser
         'repeat',
         'rbind',
         'lookup',
-        'asset',
-        'image',
     ];
 
     public function parse(string $name): ?Directive
