@@ -31,13 +31,14 @@ abstract class EngineCommand extends Command
      */
     protected function openAiProvider(InputInterface $input): OpenAIProvider
     {
-        $apiKey = getenv('OPENAI_API_KEY') ?: null;
+        // Dotenv (cli/.env) populates $_ENV, not the process environment, so check both.
+        $apiKey = ($_ENV['OPENAI_API_KEY'] ?? getenv('OPENAI_API_KEY')) ?: null;
 
         if ($apiKey === null) {
             throw new ConfigurationException('OPENAI_API_KEY is not set (environment or cli/.env).');
         }
 
-        $model = $input->getOption('model') ?: (getenv('TEACHCRAFT_MODEL') ?: null);
+        $model = $input->getOption('model') ?: (($_ENV['TEACHCRAFT_MODEL'] ?? getenv('TEACHCRAFT_MODEL')) ?: null);
 
         if ($model === null) {
             throw new ConfigurationException('No model given: pass --model or set TEACHCRAFT_MODEL.');
